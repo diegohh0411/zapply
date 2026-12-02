@@ -60,6 +60,7 @@ const fallbackPerLine = 110
 type summarySettings struct {
 	Model, Endpoint string
 	Rows            int     `json:"rows"`
+	MaxOutputTokens int     `json:"max_output_tokens"`
 	ReasoningEffort *string `json:"reasoning_effort"`
 }
 
@@ -74,6 +75,9 @@ func loadSummarySettings(ctx context.Context, tx pgx.Tx) (summarySettings, error
 	}
 	if settings.Rows < MinSummaryRows || settings.Rows > MaxSummaryRows {
 		settings.Rows = DefaultSummaryRows
+	}
+	if settings.MaxOutputTokens == 0 {
+		settings.MaxOutputTokens = summary.DefaultOutputTokens
 	}
 	return settings, nil
 }
@@ -207,7 +211,7 @@ func (s *Service) summary(ctx context.Context, tx pgx.Tx, u uuid.UUID, d Draft, 
 		limit := min(summary.MaxCharacters, int(perLine*float64(p.SummaryRows+1)))
 		// Reserve extra framing bytes for the SDK's generated system instructions.
 		request := worker.SummaryRequest{Rows: p.SummaryRows, MinCharacters: lo, MaxCharacters: limit, Template: p.Template.Name, TemplateVersion: p.Template.Version, Locale: p.Content.Locale, Instruction: instruction,
-			MaxOutputTokens: summary.OutputTokens, ReasoningEffort: effort, Model: settings.Model, Endpoint: settings.Endpoint, JobID: d.JobID, Input: string(input),
+			MaxOutputTokens: settings.MaxOutputTokens, ReasoningEffort: effort, Model: settings.Model, Endpoint: settings.Endpoint, JobID: d.JobID, Input: string(input),
 			Messages: []summary.Message{{Role: "system", Content: instruction + strings.Repeat(" ", 8192)}, {Role: "user", Content: string(input)}}}
 		id, err := q.EnqueueSummary(ctx, tx, u, key, request)
 		if err != nil {

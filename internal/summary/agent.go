@@ -20,9 +20,8 @@ var ErrCharacterLimit = errors.New("summary: character limit exceeded")
 
 const MaxCharacters = 500
 
-// OutputTokens caps each summary completion, reasoning included. The
-// thinking effort is what tunes how much of it a model spends.
-const OutputTokens = 4096
+// DefaultOutputTokens is the per-call cap for summaries without a saved setting.
+const DefaultOutputTokens = 4096
 
 const instructionTemplate = `Write a concise CV summary in the requested locale, using at most %d Unicode characters including spaces and punctuation.
 Aim for about %d characters to leave room below the hard limit. Use one short sentence for small limits; omit lower-priority facts rather than exceeding the limit.

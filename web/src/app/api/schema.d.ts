@@ -2401,11 +2401,14 @@ export interface components {
         };
         /** @description Lines a generated summary fills on the CV page. Fitting reserves this many lines, and the model is asked to revise a summary that wraps to more or fewer. Omitted updates preserve the saved value. */
         SummaryRows: number;
+        /** @description Maximum output tokens per summary call, including thinking. The provider endpoint can impose a lower limit. Omitted updates preserve the saved value. */
+        SummaryMaxOutputTokens: number;
         ModelSettings: {
             decision_model: string | null;
             summary_model?: string | null;
             summary_endpoint?: string | null;
             summary_rows: components["schemas"]["SummaryRows"];
+            summary_max_output_tokens: components["schemas"]["SummaryMaxOutputTokens"];
             /**
              * @description Thinking effort for summaries; null is automatic.
              * @enum {string|null}
@@ -4725,6 +4728,7 @@ export interface operations {
                     summary_model?: string | null;
                     summary_endpoint?: string | null;
                     summary_rows?: components["schemas"]["SummaryRows"];
+                    summary_max_output_tokens?: components["schemas"]["SummaryMaxOutputTokens"];
                     /**
                      * @description Thinking effort for summaries; null is automatic. Must be one the summary model accepts.
                      * @enum {string|null}

@@ -225,7 +225,7 @@ test('summary rows load the saved value and save the owner selection', async (t)
   assert.equal(settings.summaryRows, 2);
   assert.equal(settings.summaryRowChoices.join(), "1,2,3,4");
   const loading = settings.load();
-  f.requests[0].resolve(ok({version: 1, decision_model: null, summary_model: null, summary_endpoint: null, summary_rows: 3}));
+  f.requests[0].resolve(ok({version: 1, decision_model: null, summary_model: null, summary_endpoint: null, summary_rows: 3, summary_max_output_tokens: 4096}));
   await new Promise(resolve => setImmediate(resolve));
   f.requests[1].resolve(ok([]));
   await new Promise(resolve => setImmediate(resolve));
@@ -234,12 +234,17 @@ test('summary rows load the saved value and save the owner selection', async (t)
   f.requests[3].resolve(ok([]));
   await loading;
   assert.equal(settings.summaryRows, 3);
+  assert.equal(settings.summaryMaxOutputTokens, 4096);
+  settings.selectSummaryMaxOutputTokens(null);
+  assert.equal(settings.canSaveSummary(), false);
+  settings.selectSummaryMaxOutputTokens(3072);
+  assert.equal(settings.canSaveSummary(), true);
   settings.selectRows('1');
   const saving = settings.saveSummary();
   assert.equal(f.requests[4].options.body.summary_rows, 1);
-  assert.equal('summary_max_output_tokens' in f.requests[4].options.body, false);
+  assert.equal(f.requests[4].options.body.summary_max_output_tokens, 3072);
   assert.equal(f.requests[4].options.params.header['If-Match'], '"1"');
-  f.requests[4].resolve(ok({version: 2, summary_rows: 1}));
+  f.requests[4].resolve(ok({version: 2, summary_rows: 1, summary_max_output_tokens: 3072}));
   await saving;
   assert.equal(settings.settings().summary_rows, 1);
   assert.equal(settings.busy(), false);
@@ -251,7 +256,7 @@ test('thinking effort loads from the saved model and saves only efforts that mod
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   const settings = new f.types.ModelSettings();
   const loading = settings.load();
-  f.requests[0].resolve(ok({version: 3, decision_model: null, summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_reasoning_effort: 'low'}));
+  f.requests[0].resolve(ok({version: 3, decision_model: null, summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_max_output_tokens: 4096, summary_reasoning_effort: 'low'}));
   await flush();
   f.requests[1].resolve(ok([{tag: 'reason/fp8', name: 'Reason', service_tier: 'default'}]));
   await flush();
@@ -275,7 +280,7 @@ test('thinking effort loads from the saved model and saves only efforts that mod
   const saving = settings.saveSummary();
   assert.equal(f.requests[5].options.body.summary_reasoning_effort, 'off');
   assert.equal(f.requests[5].options.params.header['If-Match'], '"3"');
-  f.requests[5].resolve(ok({version: 4, decision_model: null, summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_reasoning_effort: 'off'}));
+  f.requests[5].resolve(ok({version: 4, decision_model: null, summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_max_output_tokens: 4096, summary_reasoning_effort: 'off'}));
   await saving;
   assert.equal(settings.summaryEffort, 'off');
   assert.equal(settings.settings().summary_reasoning_effort, 'off');
@@ -299,7 +304,7 @@ test('each model saves on its own and sends the other model saved settings', asy
   const flush = () => new Promise((resolve) => setImmediate(resolve));
   const settings = new f.types.ModelSettings();
   const loading = settings.load();
-  f.requests[0].resolve(ok({version: 5, decision_model: 'dec/a', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_reasoning_effort: 'low'}));
+  f.requests[0].resolve(ok({version: 5, decision_model: 'dec/a', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_max_output_tokens: 4096, summary_reasoning_effort: 'low'}));
   await flush();
   f.requests[1].resolve(ok([{tag: 'reason/fp8', name: 'Reason', service_tier: 'default'}]));
   await flush();
@@ -316,6 +321,7 @@ test('each model saves on its own and sends the other model saved settings', asy
   assert.equal(settings.decisionDirty(), false);
 
   settings.summaryRows = 4;
+  settings.selectSummaryMaxOutputTokens(3072);
   settings.selectDecisionModel('dec/b');
   assert.equal(settings.summaryDirty(), true);
   assert.equal(settings.decisionDirty(), true);
@@ -324,10 +330,11 @@ test('each model saves on its own and sends the other model saved settings', asy
   const decisionBody = f.requests[5].options.body;
   assert.equal(decisionBody.decision_model, 'dec/b');
   assert.equal(decisionBody.summary_rows, 2, 'the summary draft must not leak into the decision save');
+  assert.equal('summary_max_output_tokens' in decisionBody, false);
   assert.equal(decisionBody.summary_model, 'reason/model');
   assert.equal(decisionBody.summary_reasoning_effort, 'low');
   assert.equal(f.requests[5].options.params.header['If-Match'], '"5"');
-  f.requests[5].resolve(ok({version: 6, decision_model: 'dec/b', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_reasoning_effort: 'low'}));
+  f.requests[5].resolve(ok({version: 6, decision_model: 'dec/b', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 2, summary_max_output_tokens: 4096, summary_reasoning_effort: 'low'}));
   await deciding;
   assert.equal(settings.decisionDirty(), false);
   assert.equal(settings.summaryDirty(), true, 'the summary draft stays unsaved');
@@ -337,8 +344,9 @@ test('each model saves on its own and sends the other model saved settings', asy
   const summaryBody = f.requests[6].options.body;
   assert.equal(summaryBody.decision_model, 'dec/b', 'the saved decision model is kept');
   assert.equal(summaryBody.summary_rows, 4);
+  assert.equal(summaryBody.summary_max_output_tokens, 3072);
   assert.equal(f.requests[6].options.params.header['If-Match'], '"6"');
-  f.requests[6].resolve(ok({version: 7, decision_model: 'dec/b', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 4, summary_reasoning_effort: 'low'}));
+  f.requests[6].resolve(ok({version: 7, decision_model: 'dec/b', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 4, summary_max_output_tokens: 3072, summary_reasoning_effort: 'low'}));
   await summarizing;
   assert.equal(settings.summaryDirty(), false);
 
@@ -347,14 +355,16 @@ test('each model saves on its own and sends the other model saved settings', asy
   const extracting = settings.saveExtraction();
   assert.equal(f.requests[7].options.body.extraction_model, 'ext/a');
   assert.equal(f.requests[7].options.body.decision_model, 'dec/b');
-  f.requests[7].resolve(ok({version: 8, decision_model: 'dec/b', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 4, summary_reasoning_effort: 'low', extraction_model: 'ext/a'}));
+  f.requests[7].resolve(ok({version: 8, decision_model: 'dec/b', summary_model: 'reason/model', summary_endpoint: 'reason/fp8', summary_rows: 4, summary_max_output_tokens: 3072, summary_reasoning_effort: 'low', extraction_model: 'ext/a'}));
   await extracting;
   assert.equal(settings.extractionDirty(), false);
   assert.equal(settings.extractionLive(), 'Extractor');
 
   settings.summaryRows = 1;
+  settings.selectSummaryMaxOutputTokens(1024);
   assert.equal(settings.summaryDirty(), true);
   settings.discardSummary();
   assert.equal(settings.summaryRows, 4);
+  assert.equal(settings.summaryMaxOutputTokens, 3072);
   assert.equal(settings.summaryDirty(), false);
 });

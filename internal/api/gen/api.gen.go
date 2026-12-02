@@ -2390,7 +2390,10 @@ type ModelSettings struct {
 	// PostingExtractionModel Extraction model that labels cataloged postings; null when off.
 	PostingExtractionModel *string `json:"posting_extraction_model,omitempty"`
 	SummaryEndpoint        *string `json:"summary_endpoint,omitempty"`
-	SummaryModel           *string `json:"summary_model,omitempty"`
+
+	// SummaryMaxOutputTokens Maximum output tokens per summary call, including thinking. The provider endpoint can impose a lower limit. Omitted updates preserve the saved value.
+	SummaryMaxOutputTokens SummaryMaxOutputTokens `json:"summary_max_output_tokens"`
+	SummaryModel           *string                `json:"summary_model,omitempty"`
 
 	// SummaryReasoningEffort Thinking effort for summaries; null is automatic.
 	SummaryReasoningEffort *ModelSettingsSummaryReasoningEffort `json:"summary_reasoning_effort,omitempty"`
@@ -2826,6 +2829,9 @@ type SkillMerge struct {
 // SkillType defines model for SkillType.
 type SkillType string
 
+// SummaryMaxOutputTokens Maximum output tokens per summary call, including thinking. The provider endpoint can impose a lower limit. Omitted updates preserve the saved value.
+type SummaryMaxOutputTokens = int
+
 // SummaryRows Lines a generated summary fills on the CV page. Fitting reserves this many lines, and the model is asked to revise a summary that wraps to more or fewer. Omitted updates preserve the saved value.
 type SummaryRows = int
 
@@ -2988,7 +2994,10 @@ type PutModelSettingsJSONBody struct {
 	// PostingExtractionModel Extraction model that labels cataloged postings (specialty, countries, languages). Omitted keeps the saved model; an empty string turns that stage off.
 	PostingExtractionModel *string `json:"posting_extraction_model,omitempty"`
 	SummaryEndpoint        *string `json:"summary_endpoint,omitempty"`
-	SummaryModel           *string `json:"summary_model,omitempty"`
+
+	// SummaryMaxOutputTokens Maximum output tokens per summary call, including thinking. The provider endpoint can impose a lower limit. Omitted updates preserve the saved value.
+	SummaryMaxOutputTokens *SummaryMaxOutputTokens `json:"summary_max_output_tokens,omitempty"`
+	SummaryModel           *string                 `json:"summary_model,omitempty"`
 
 	// SummaryReasoningEffort Thinking effort for summaries; null is automatic. Must be one the summary model accepts.
 	SummaryReasoningEffort *PutModelSettingsJSONBodySummaryReasoningEffort `json:"summary_reasoning_effort,omitempty"`

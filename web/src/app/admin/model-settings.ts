@@ -5,6 +5,7 @@ import { Api, type Schemas } from '../core/api';
 import { AuthService } from '../core/auth.service';
 import { ZardButtonComponent } from '@/shared/components/button';
 import { ZardComboboxImports } from '@/shared/components/combobox';
+import { ZardInputComponent } from '@/shared/components/input';
 import { ZardSelectImports } from '@/shared/components/select';
 
 type DecisionModel = Schemas['DecisionModel'];
@@ -34,7 +35,7 @@ const byName = (a: {name: string}, b: {name: string}) => a.name.localeCompare(b.
 // Each model section saves on its own. The request always carries the other
 // section's saved values, because the server rewrites both on every PUT.
 @Component({
- selector: 'app-model-settings', imports: [DecimalPipe, FormsModule, ZardButtonComponent, ...ZardComboboxImports, ...ZardSelectImports], changeDetection: ChangeDetectionStrategy.OnPush,
+ selector: 'app-model-settings', imports: [DecimalPipe, FormsModule, ZardButtonComponent, ZardInputComponent, ...ZardComboboxImports, ...ZardSelectImports], changeDetection: ChangeDetectionStrategy.OnPush,
  template: `
  <div class="space-y-12">
    <div class="flex flex-wrap items-center justify-end gap-3">
@@ -92,6 +93,14 @@ const byName = (a: {name: string}, b: {name: string}) => a.name.localeCompare(b.
            @for (o of effortOptions(); track o.value) { <z-select-item [zValue]="o.value">{{ o.label }}</z-select-item> }
          </z-select>
          <span class="text-xs text-muted-foreground" [class.text-destructive]="effortUnavailable()">{{ effortHint() }}</span>
+       </div>
+
+       <div class="field">
+         <label class="field-label" for="summary-max-output-tokens">Max output tokens</label>
+         <input z-input id="summary-max-output-tokens" class="w-full max-w-xl" type="number"
+           min="1" [max]="maxSummaryOutputTokens" step="1" required aria-describedby="summary-max-output-tokens-hint"
+           [ngModel]="summaryMaxOutputTokens" (ngModelChange)="selectSummaryMaxOutputTokens($event)" [disabled]="loading() || busy()" />
+         <span id="summary-max-output-tokens-hint" class="text-xs text-muted-foreground">Per call, including thinking. The provider endpoint may set a lower limit. Changing this regenerates automatic summaries.</span>
        </div>
 
        <div class="field"><span class="field-label">Summary rows</span>
@@ -223,6 +232,8 @@ export class ModelSettings {
  selectEndpoint(tag: string): void { this.summaryEndpoint = tag; this.summaryNotice.set(''); }
  readonly summaryRowChoices: Schemas['SummaryRows'][] = [1, 2, 3, 4];
  summaryRows: Schemas['SummaryRows'] = 2;
+ readonly maxSummaryOutputTokens = 2_147_483_647;
+ summaryMaxOutputTokens: number | null = null;
  summaryModel = ''; summaryEndpoint = '';
  // '' is automatic: optional thinking stays off and required thinking uses its lowest effort.
  summaryEffort: '' | Effort = '';
@@ -231,6 +242,7 @@ export class ModelSettings {
  private clearNotices(): void { this.summaryNotice.set(''); this.summaryError.set(''); this.decisionNotice.set(''); this.decisionError.set(''); this.extractionNotice.set(''); this.extractionError.set(''); }
  private applySettings(saved: Settings): void {
    this.settings.set(saved); this.selected = saved.decision_model ?? ''; this.summaryModel = saved.summary_model ?? ''; this.summaryEndpoint = saved.summary_endpoint ?? ''; this.summaryEffort = saved.summary_reasoning_effort ?? ''; this.summaryRows = saved.summary_rows;
+   this.summaryMaxOutputTokens = saved.summary_max_output_tokens;
    this.extractionModel = saved.extraction_model ?? '';
  }
  private async fetchModels(current: () => boolean): Promise<void> {
@@ -284,6 +296,7 @@ export class ModelSettings {
    return `$${usd.toLocaleString('en-US', { maximumFractionDigits: usd < 1 ? 4 : 2 })}`;
  }
  selectRows(value: string): void { this.summaryRows = Number(value) as Schemas['SummaryRows']; this.summaryNotice.set(''); }
+ selectSummaryMaxOutputTokens(value: number | null): void { this.summaryMaxOutputTokens = value; this.summaryNotice.set(''); }
  selectEffort(value: string): void { this.summaryEffort = value as '' | Effort; this.summaryNotice.set(''); }
  selectDecisionModel(value: string): void { this.selected = value; this.decisionNotice.set(''); }
  selectSummaryModel(model: string | string[] | null): void {
@@ -307,7 +320,7 @@ export class ModelSettings {
  // Dirty state compares drafts with the last saved settings.
  summaryDirty(): boolean {
    const saved = this.settings(); if (!saved) return false;
-   return this.summaryModel !== (saved.summary_model ?? '') || this.summaryEndpoint !== (saved.summary_endpoint ?? '') || this.summaryEffort !== (saved.summary_reasoning_effort ?? '') || this.summaryRows !== saved.summary_rows;
+   return this.summaryModel !== (saved.summary_model ?? '') || this.summaryEndpoint !== (saved.summary_endpoint ?? '') || this.summaryEffort !== (saved.summary_reasoning_effort ?? '') || this.summaryRows !== saved.summary_rows || this.summaryMaxOutputTokens !== saved.summary_max_output_tokens;
  }
  decisionDirty(): boolean { return this.selected !== (this.settings()?.decision_model ?? ''); }
  // Explains why Save is off. Empty when saving is allowed.
@@ -316,6 +329,8 @@ export class ModelSettings {
    if (this.endpointError()) return 'Providers did not load. Retry before saving.';
    if (this.summaryModel && !this.endpoints().some(this.endpointMatches)) return 'Choose a provider endpoint before saving.';
    if (this.effortUnavailable()) return 'Choose a thinking effort this model accepts.';
+   const tokens = this.summaryMaxOutputTokens;
+   if (tokens === null || !Number.isInteger(tokens) || tokens < 1 || tokens > this.maxSummaryOutputTokens) return 'Enter a whole number from 1 to 2,147,483,647 for max output tokens.';
    return '';
  }
  canSaveSummary(): boolean { return !!this.settings() && this.summaryDirty() && !this.summaryBlocker() && !this.busy() && !this.loading(); }
@@ -327,7 +342,7 @@ export class ModelSettings {
    const endpoint = this.endpoints().find(e => e.tag === saved.summary_endpoint)?.name ?? saved.summary_endpoint ?? '';
    const effort = saved.summary_reasoning_effort ? EFFORT_LABELS[saved.summary_reasoning_effort] : 'Automatic';
    const route = endpoint ? `${model} via ${endpoint}` : model;
-   return [route, `Thinking ${effort}`, `${saved.summary_rows} ${saved.summary_rows === 1 ? 'row' : 'rows'}`].join(' · ');
+   return [route, `Thinking ${effort}`, `${saved.summary_max_output_tokens.toLocaleString()} token cap`, `${saved.summary_rows} ${saved.summary_rows === 1 ? 'row' : 'rows'}`].join(' · ');
  }
  decisionLive(): string {
    const saved = this.settings(); if (!saved) return '';
@@ -337,6 +352,7 @@ export class ModelSettings {
  discardSummary(): void {
    const saved = this.settings(); if (!saved) return;
    this.summaryModel = saved.summary_model ?? ''; this.summaryEndpoint = saved.summary_endpoint ?? ''; this.summaryEffort = saved.summary_reasoning_effort ?? ''; this.summaryRows = saved.summary_rows;
+   this.summaryMaxOutputTokens = saved.summary_max_output_tokens;
    this.summaryError.set(''); this.summaryNotice.set('Changes discarded.'); void this.loadEndpoints();
  }
  selectedExtractionModel(): ExtractionModel | undefined { return this.extractionModels().find(m => m.id === this.extractionModel); }
@@ -366,11 +382,12 @@ export class ModelSettings {
  }
 
  async saveSummary(): Promise<void> {
-   const saved = this.settings(); if (!saved || !this.canSaveSummary()) return;
+   const saved = this.settings(), tokens = this.summaryMaxOutputTokens;
+   if (!saved || tokens === null || !this.canSaveSummary()) return;
    const identity = this.auth.identity(), generation = this.generation; this.busy.set(true); this.summaryError.set(''); this.summaryNotice.set(''); this.decisionNotice.set('');
    const current = () => identity === this.auth.identity() && generation === this.generation;
    try {
-     const value = Api.ok(await this.api.PUT('/v1/admin/model-settings', { params: { header: { 'If-Match': `"${saved.version}"` } }, body: { decision_model: saved.decision_model ?? null, summary_model: this.summaryModel || null, summary_endpoint: this.summaryEndpoint || null, summary_rows: this.summaryRows, summary_reasoning_effort: this.summaryModel ? (this.summaryEffort || null) : null } }));
+     const value = Api.ok(await this.api.PUT('/v1/admin/model-settings', { params: { header: { 'If-Match': `"${saved.version}"` } }, body: { decision_model: saved.decision_model ?? null, summary_model: this.summaryModel || null, summary_endpoint: this.summaryEndpoint || null, summary_rows: this.summaryRows, summary_max_output_tokens: tokens, summary_reasoning_effort: this.summaryModel ? (this.summaryEffort || null) : null } }));
      if (current()) { this.settings.set(value); this.summaryNotice.set('Summary settings saved.'); }
    } catch(e) { if (current()) this.summaryError.set((e as Error).message); }
    finally { if (current()) this.busy.set(false); }
