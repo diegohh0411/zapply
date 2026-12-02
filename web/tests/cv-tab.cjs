@@ -454,3 +454,14 @@ test('unsaved summary text blocks export and saving it restores export readiness
   assert.equal(f.tab.summaryText, 'My edited summary');
   f.destroy();
 });
+
+ test('summary editor hides the profile fallback until a tailored summary exists', async () => {
+  let p = { ...preview(1), summary_status: 'running', summary_available: false, content: { ...content, profile: { ...content.profile, summary: 'Original profile' } } };
+  const f = fixture({ GET: async () => ok(p) });
+  await f.tab.load('job');
+  assert.equal(f.tab.summaryText, '');
+  p = { ...p, summary_available: true, content: { ...content, profile: { ...content.profile, summary: 'Tailored summary' } } };
+  await f.tab.load('job');
+  assert.equal(f.tab.summaryText, 'Tailored summary');
+  f.destroy();
+});

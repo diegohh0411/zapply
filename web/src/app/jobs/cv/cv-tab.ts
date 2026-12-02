@@ -535,9 +535,7 @@ export class CvTab {
       ++this.loadVersion;
       this.preview.set(next);
       this.client.setQueryData(jobCvKey(this.auth.identity(), id), next);
-      const nextSummary =
-        next.draft.summary ??
-        String((next.content as unknown as CvContent).profile['summary'] ?? '');
+      const nextSummary = summaryOf(next);
       if (this.summaryText === this.loadedSummaryText || change.summary !== undefined)
         this.summaryText = nextSummary;
       this.loadedSummaryText = nextSummary;
@@ -667,5 +665,5 @@ export class CvTab {
 }
 
 function summaryOf(p: Schemas['CvPreview']): string {
-  return p.draft.summary ?? String((p.content as unknown as CvContent).profile['summary'] ?? '');
+  return p.draft.summary ?? (p.summary_available ? String((p.content as unknown as CvContent).profile['summary'] ?? '') : '');
 }

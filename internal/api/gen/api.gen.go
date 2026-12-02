@@ -1525,7 +1525,10 @@ type CvPreview struct {
 		RunId openapi_types.UUID `json:"run_id"`
 		Stale bool               `json:"stale"`
 	} `json:"match"`
-	SummaryReason *string `json:"summary_reason,omitempty"`
+
+	// SummaryAvailable Whether a tailored or manually edited summary exists for this job.
+	SummaryAvailable *bool   `json:"summary_available,omitempty"`
+	SummaryReason    *string `json:"summary_reason,omitempty"`
 
 	// SummaryRows Lines fitting reserves for the summary. A manual summary is fitted as written instead.
 	SummaryRows int `json:"summary_rows"`

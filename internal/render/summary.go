@@ -133,6 +133,7 @@ func (s *Service) summary(ctx context.Context, tx pgx.Tx, u uuid.UUID, d Draft, 
 	if err := tx.QueryRow(ctx, `SELECT input_hash,operation_id,dirty,last_summary,fit_key,fit_dropped FROM cv_summary WHERE user_id=$1 AND job_id=$2 FOR UPDATE`, u, d.JobID).Scan(&oldHash, &operation, &dirty, &lastSummary, &storedFitKey, &storedDropped); err != nil {
 		return err
 	}
+	p.SummaryAvailable = d.Summary != nil || lastSummary != ""
 	if d.Summary == nil && lastSummary != "" {
 		p.Content.Profile.Summary = lastSummary
 	}
@@ -221,6 +222,7 @@ func (s *Service) summary(ctx context.Context, tx pgx.Tx, u uuid.UUID, d Draft, 
 		return err
 	}
 	if p.SummaryStatus == "completed" && p.SummarySuggestion != "" {
+		p.SummaryAvailable = true
 		if _, err := tx.Exec(ctx, `UPDATE cv_summary SET last_summary=$3 WHERE user_id=$1 AND job_id=$2`, u, d.JobID, p.SummarySuggestion); err != nil {
 			return err
 		}
