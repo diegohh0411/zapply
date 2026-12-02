@@ -44,8 +44,16 @@ func TestSummaryReplacesInputsAndProtectsManualText(t *testing.T) {
 	if settings.Body["summary_rows"] != float64(2) {
 		t.Fatalf("unexpected default: %v", settings.Body)
 	}
-	if _, ok := settings.Body["summary_max_output_tokens"]; ok {
-		t.Fatalf("token cap still exposed: %v", settings.Body)
+	if settings.Body["summary_max_output_tokens"] != float64(summary.DefaultOutputTokens) {
+		t.Fatalf("unexpected default output cap: %v", settings.Body)
+	}
+	for _, cap := range []int64{0, -1, 2147483648} {
+		c.must(422, "PUT", "/v1/admin/model-settings", map[string]any{"decision_model": nil, "summary_max_output_tokens": cap}, "If-Match", fmt.Sprint(settings.Body["version"]))
+	}
+	const outputCap = 3072
+	settings = c.must(200, "PUT", "/v1/admin/model-settings", map[string]any{"decision_model": nil, "summary_max_output_tokens": outputCap}, "If-Match", fmt.Sprint(settings.Body["version"]))
+	if settings.Body["summary_max_output_tokens"] != float64(outputCap) {
+		t.Fatalf("output cap not saved: %v", settings.Body)
 	}
 	for _, rows := range []int{1, 2, 4, 3} {
 		settings = c.must(200, "PUT", "/v1/admin/model-settings", map[string]any{"decision_model": nil, "summary_rows": rows}, "If-Match", fmt.Sprint(settings.Body["version"]))
@@ -60,6 +68,9 @@ func TestSummaryReplacesInputsAndProtectsManualText(t *testing.T) {
 	settings = c.must(200, "PUT", "/v1/admin/model-settings", map[string]any{"decision_model": nil}, "If-Match", fmt.Sprint(settings.Body["version"]))
 	if settings.Body["summary_rows"] != float64(3) {
 		t.Fatal("omitted rows reset the setting")
+	}
+	if settings.Body["summary_max_output_tokens"] != float64(outputCap) {
+		t.Fatal("omitted output cap reset the setting")
 	}
 	if _, err = admin.Exec(ctx, `UPDATE platform.model_settings SET summary_model='test/model',summary_endpoint='test'`); err != nil {
 		t.Fatal(err)
@@ -94,7 +105,7 @@ func TestSummaryReplacesInputsAndProtectsManualText(t *testing.T) {
 		t.Fatalf("preview rows: %v", first.Body["summary_rows"])
 	}
 	var rows, tokens int
-	if err = admin.QueryRow(ctx, `SELECT (body->>'rows')::int,(body->>'max_output_tokens')::int FROM model_request WHERE operation_id=$1`, old).Scan(&rows, &tokens); err != nil || rows != 3 || tokens != summary.OutputTokens {
+	if err = admin.QueryRow(ctx, `SELECT (body->>'rows')::int,(body->>'max_output_tokens')::int FROM model_request WHERE operation_id=$1`, old).Scan(&rows, &tokens); err != nil || rows != 3 || tokens != outputCap {
 		t.Fatalf("queued rows %d, tokens %d: %v", rows, tokens, err)
 	}
 	// A rows change changes the fit key, so the summary waits for a new fit.

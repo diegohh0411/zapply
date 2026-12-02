@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 
 	"github.com/diegohh0411/zapply/internal/api/gen"
 	"github.com/diegohh0411/zapply/internal/library"
@@ -109,6 +110,9 @@ func (s *server) PutModelSettings(ctx context.Context, req gen.PutModelSettingsR
 	if r := req.Body.SummaryRows; r != nil && (*r < render.MinSummaryRows || *r > render.MaxSummaryRows) {
 		return nil, &library.ValidationError{Fields: []library.FieldError{{Field: "summary_rows", Message: "select between 1 and 4 summary rows"}}}
 	}
+	if n := req.Body.SummaryMaxOutputTokens; n != nil && (*n < 1 || *n > math.MaxInt32) {
+		return nil, &library.ValidationError{Fields: []library.FieldError{{Field: "summary_max_output_tokens", Message: "enter a whole number between 1 and 2,147,483,647"}}}
+	}
 	effort := optionalString(req.Body.SummaryReasoningEffort)
 	if req.Body.SummaryReasoningEffort != nil && !req.Body.SummaryReasoningEffort.Valid() {
 		return nil, &library.ValidationError{Fields: []library.FieldError{{Field: "summary_reasoning_effort", Message: "select a supported thinking effort"}}}
@@ -160,7 +164,7 @@ func (s *server) PutModelSettings(ctx context.Context, req gen.PutModelSettingsR
 		if err := tx.QueryRow(ctx, `SELECT platform.save_model_settings($1,$2)`, req.Body.DecisionModel, version).Scan(&raw); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `SELECT platform.save_summary_settings($1,$2,$3,$4)`, req.Body.SummaryModel, req.Body.SummaryEndpoint, req.Body.SummaryRows, effort); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT platform.save_summary_settings($1,$2,$3,$4,$5)`, req.Body.SummaryModel, req.Body.SummaryEndpoint, req.Body.SummaryRows, effort, req.Body.SummaryMaxOutputTokens); err != nil {
 			return err
 		}
 		if m := req.Body.ExtractionModel; m != nil {

@@ -45,14 +45,14 @@ func TestCancelledRunDoesNotPublishLateOutput(t *testing.T) {
 }
 
 func TestNewRequiresGateway(t *testing.T) {
-	if _, err := New(Config{Model: "model", MaxOutputTokens: OutputTokens, MaxCharacters: MaxCharacters}, nil); err == nil {
+	if _, err := New(Config{Model: "model", MaxOutputTokens: DefaultOutputTokens, MaxCharacters: MaxCharacters}, nil); err == nil {
 		t.Fatal("agent accepted missing allowance gateway")
 	}
 }
 
 func TestRunUsesFreshADKSession(t *testing.T) {
 	calls := 0
-	text, err := Run(context.Background(), Config{Model: "test/model", MaxOutputTokens: OutputTokens, MaxCharacters: MaxCharacters}, `{"job_description":"Write Go","sections":[]}`, func(ctx context.Context, name string, messages []Message) (string, error) {
+	text, err := Run(context.Background(), Config{Model: "test/model", MaxOutputTokens: DefaultOutputTokens, MaxCharacters: MaxCharacters}, `{"job_description":"Write Go","sections":[]}`, func(ctx context.Context, name string, messages []Message) (string, error) {
 		calls++
 		if name != "test/model" || len(messages) < 2 || messages[len(messages)-1].Content != `{"job_description":"Write Go","sections":[]}` {
 			t.Fatalf("unexpected agent input: %s %#v", name, messages)
@@ -91,7 +91,7 @@ func TestRunEnforcesConfiguredCharacterCap(t *testing.T) {
 		for _, extra := range []int{0, 1} {
 			t.Run(fmt.Sprintf("cap_%d_extra_%d", cap, extra), func(t *testing.T) {
 				output := strings.Repeat("é", cap+extra)
-				text, err := Run(context.Background(), Config{Model: "test/model", MaxOutputTokens: OutputTokens, MaxCharacters: cap}, "selected evidence", func(_ context.Context, _ string, messages []Message) (string, error) {
+				text, err := Run(context.Background(), Config{Model: "test/model", MaxOutputTokens: DefaultOutputTokens, MaxCharacters: cap}, "selected evidence", func(_ context.Context, _ string, messages []Message) (string, error) {
 					if len(messages) < 2 || !strings.Contains(messages[0].Content, fmt.Sprintf("at most %d Unicode characters", cap)) {
 						t.Fatalf("configured limit missing from instruction: %#v", messages)
 					}
@@ -146,7 +146,7 @@ func TestFitToLimitDropsTrailingSentences(t *testing.T) {
 func TestRunContinuesHistoryAndAsksForRows(t *testing.T) {
 	history := []Message{{Role: "assistant", Content: "Too long."}, {Role: "user", Content: Revision(3, 2, 300, 140, 216)}}
 	var sent []Message
-	text, err := Run(context.Background(), Config{Model: "m", MaxOutputTokens: OutputTokens, MaxCharacters: 300, Instruction: InstructionForRows(2, 140, 216), History: history}, "evidence", func(_ context.Context, _ string, messages []Message) (string, error) {
+	text, err := Run(context.Background(), Config{Model: "m", MaxOutputTokens: DefaultOutputTokens, MaxCharacters: 300, Instruction: InstructionForRows(2, 140, 216), History: history}, "evidence", func(_ context.Context, _ string, messages []Message) (string, error) {
 		sent = messages
 		return "Line one\n\nline   two.", nil
 	})

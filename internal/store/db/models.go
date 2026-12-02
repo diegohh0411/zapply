@@ -1255,6 +1255,7 @@ type PlatformModelSetting struct {
 	ExtractionModel        *string
 	PostingDecisionModel   *string
 	PostingExtractionModel *string
+	SummaryMaxOutputTokens int32
 }
 
 type PlatformOperationIndex struct {
