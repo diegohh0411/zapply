@@ -39,7 +39,7 @@
         <section aria-labelledby="summary-heading" [attr.aria-busy]="summaryGenerating()">
           <div class="editor-heading">
             <h3 id="summary-heading">Professional summary</h3>
-            <span>{{ p.draft.summary == null ? 'Written for this job' : 'Edited by you' }}</span>
+            <span>{{ p.draft.summary != null ? 'Edited by you' : p.summary_available ? 'Written for this job' : 'Waiting for summary' }}</span>
           </div>
           <div class="mt-3 space-y-3">
             <div class="summary-box" [class.generating]="summaryGenerating()">
@@ -65,13 +65,13 @@
                   class="summary-action"
                   [zDisabled]="busy() || summaryGenerating()"
                   [attr.aria-label]="
-                    summaryGenerating() ? 'Writing summary' : 'Write another summary'
+                    summaryGenerating() ? 'Writing summary' : p.summary_available ? 'Write another summary' : 'Try writing a summary again'
                   "
                   (click)="regenerateSummary()"
                 >
                   <ng-icon name="lucideSparkles" [class.summary-spin]="summaryGenerating()" />
                   <span [class.shimmer-text]="summaryGenerating()">{{
-                    summaryGenerating() ? 'Writing…' : 'Try another'
+                    summaryGenerating() ? 'Writing…' : p.summary_available ? 'Try another' : 'Try again'
                   }}</span>
                 </button>
               }

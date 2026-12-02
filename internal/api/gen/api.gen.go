@@ -1532,6 +1532,7 @@ type CvPreview struct {
 
 	// SummaryStatus Includes waiting_for_fit until the browser reports a fit for the current content.
 	SummaryStatus     *string    `json:"summary_status,omitempty"`
+	SummaryAvailable  *bool      `json:"summary_available,omitempty"`
 	SummarySuggestion *string    `json:"summary_suggestion,omitempty"`
 	Template          CvTemplate `json:"template"`
 

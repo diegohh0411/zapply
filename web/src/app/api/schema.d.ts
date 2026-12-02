@@ -1668,6 +1668,7 @@ export interface components {
             summary_rows: number;
             /** @description Includes waiting_for_fit until the browser reports a fit for the current content. */
             summary_status?: string;
+            summary_available?: boolean;
             summary_suggestion?: string;
             summary_reason?: string;
             draft: components["schemas"]["CvDraft"];

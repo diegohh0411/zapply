@@ -2193,6 +2193,7 @@ components:
       properties:
         summary_rows: { type: integer, minimum: 1, maximum: 4, description: "Lines fitting reserves for the summary. A manual summary is fitted as written instead." }
         summary_status: { type: string, description: "Includes waiting_for_fit until the browser reports a fit for the current content." }
+        summary_available: { type: boolean, description: Whether a tailored or manually edited summary exists for this job. }
         summary_suggestion: { type: string }
         summary_reason: { type: string }
         draft: { $ref: "#/components/schemas/CvDraft" }

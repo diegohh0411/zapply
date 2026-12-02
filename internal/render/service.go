@@ -124,6 +124,7 @@ type MatchInfo struct {
 // Preview is a draft with its built content, before fitting.
 type Preview struct {
 	SummaryStatus     string   `json:"summary_status"`
+	SummaryAvailable  bool     `json:"summary_available"`
 	SummarySuggestion string   `json:"summary_suggestion"`
 	SummaryReason     string   `json:"summary_reason"`
 	Draft             Draft    `json:"draft"`
