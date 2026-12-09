@@ -28,7 +28,9 @@ const (
 	defaultEdgeConcurrent = 1
 
 	// claimWait is how long a claim request holds open before answering 204.
-	claimWait = 25 * time.Second
+	// Ten seconds: a queued job is claimed within one wait instead of up to
+	// 25s, and the request stays well inside any hosting platform's timeout.
+	claimWait = 10 * time.Second
 	// claimPoll is how often a waiting claim looks for a job. It also
 	// refreshes the worker's last-seen time (at most every 10 seconds).
 	claimPoll = time.Second

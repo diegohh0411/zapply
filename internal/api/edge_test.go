@@ -124,10 +124,20 @@ func TestEdgeWorkers(t *testing.T) {
 
 	// The edge provider reads through the worker.
 	alice.must(200, "PUT", "/v1/admin/scraper-settings", map[string]any{"providers": []any{map[string]any{"kind": "edge"}}, "rules": []any{}}, "If-Match", "1")
-	read := func(rawURL string) <-chan response {
-		out := make(chan response, 1)
-		go func() { out <- alice.do("POST", "/v1/postings/read", map[string]any{"url": rawURL, "text": "pasted"}) }()
-		return out
+	// An edge read is queued, not waited on: POST answers with the read_id at
+	// once, and the caller polls GET /v1/postings/reads/{id} for the fields.
+	queueRead := func(rawURL string) string {
+		t.Helper()
+		r := alice.must(200, "POST", "/v1/postings/read", map[string]any{"url": rawURL, "text": "pasted"})
+		readID, _ := r.Body["read_id"].(string)
+		if readID == "" || r.Body["description"] != "" {
+			t.Fatalf("queued read = %v", r.Body)
+		}
+		return readID
+	}
+	pollRead := func(readID string) response {
+		t.Helper()
+		return alice.must(200, "GET", "/v1/postings/reads/"+readID, nil)
 	}
 	claim := func() map[string]any {
 		t.Helper()
@@ -146,13 +156,21 @@ func TestEdgeWorkers(t *testing.T) {
 		return nil
 	}
 
-	pending := read("https://www.example.com/jobs/1")
+	readID := queueRead("https://www.example.com/jobs/1")
 	job := claim()
 	if job["url"] != "https://www.example.com/jobs/1" {
 		t.Fatalf("job = %v", job)
 	}
 	jobID := job["id"].(string)
+	if jobID != readID {
+		t.Fatalf("job id %v is not the queued read %v", jobID, readID)
+	}
 	path := "/v1/edge/jobs/" + jobID + "/result"
+
+	// While the worker holds the job, the poll repeats the pending answer.
+	if r := pollRead(readID); r.Body["read_id"] != readID {
+		t.Fatalf("pending poll = %v", r.Body)
+	}
 
 	// Bad results are refused; the job stays claimed.
 	if status, _ := edgeCall(t, srv.URL, "POST", path, token, []byte(`{not json`)); status != 400 {
@@ -176,24 +194,27 @@ func TestEdgeWorkers(t *testing.T) {
 	if status, _ := edgeCall(t, srv.URL, "POST", path, token, map[string]any{"markdown": "again"}); status != 404 {
 		t.Errorf("a second result = %d", status)
 	}
-	if r := <-pending; r.Status != 200 || r.Body["description"] != "# Staff Engineer\nBuild things." || r.Body["title"] != "Staff Engineer" {
-		t.Fatalf("read = %d %v", r.Status, r.Body)
+	// The poll that sees the answer returns the fields, once.
+	if r := pollRead(readID); r.Body["description"] != "# Staff Engineer\nBuild things." || r.Body["title"] != "Staff Engineer" || r.Body["read_id"] != nil {
+		t.Fatalf("completed read = %v", r.Body)
 	}
+	alice.must(404, "GET", "/v1/postings/reads/"+readID, nil)
 
 	// A worker that reached the site but was refused makes the page unreadable.
-	pending = read("https://www.example.com/jobs/2")
+	readID = queueRead("https://www.example.com/jobs/2")
 	job = claim()
 	if status, _ := edgeCall(t, srv.URL, "POST", "/v1/edge/jobs/"+job["id"].(string)+"/result", token, map[string]any{"status_code": 999, "error": "login wall"}); status != 204 {
 		t.Fatalf("failed result = %d", status)
 	}
-	if r := <-pending; r.Status != 200 || r.Body["page_error"] != "login wall" {
-		t.Fatalf("unreadable read = %d %v", r.Status, r.Body)
+	if r := pollRead(readID); r.Body["page_error"] != "login wall" {
+		t.Fatalf("unreadable read = %v", r.Body)
 	}
 
 	// A host the worker may not open is never queued: the read fails at once.
 	start = time.Now()
-	if r := <-read("https://www.elsewhere.org/jobs/3"); r.Status != 500 || time.Since(start) > 5*time.Second {
-		t.Errorf("read for a host without a worker = %d after %v", r.Status, time.Since(start))
+	alice.must(500, "POST", "/v1/postings/read", map[string]any{"url": "https://www.elsewhere.org/jobs/3", "text": "pasted"})
+	if time.Since(start) > 5*time.Second {
+		t.Errorf("read for a host without a worker took %v", time.Since(start))
 	}
 
 	// Disabling and rotating cut the old token off.

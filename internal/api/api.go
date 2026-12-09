@@ -69,7 +69,7 @@ type Deps struct {
 	// Postings reads posting pages for POST /v1/postings/read; nil answers 503.
 	Postings *posting.Reader
 	// EdgeClaimWait is how long an edge worker's claim request waits for a
-	// job before answering 204 (default 25 s).
+	// job before answering 204 (default 10 s).
 	EdgeClaimWait time.Duration
 }
 

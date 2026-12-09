@@ -76,6 +76,32 @@ func TestEdgeScrapeReturnsTheWorkersPage(t *testing.T) {
 	}
 }
 
+// An async edge queues the job and answers at once with its id, for the
+// caller to poll outside the request that queued it.
+func TestEdgeAsyncAnswersPendingAtOnce(t *testing.T) {
+	q := &fakeQueue{allow: true, outcome: store.ScrapeOutcome{Status: "queued"}}
+	e := &Edge{queue: q, poll: 10 * time.Millisecond}
+	start := time.Now()
+	_, err := e.Scrape(t.Context(), "https://www.linkedin.com/jobs/view/1")
+	var pending *PendingError
+	if !errors.As(err, &pending) || pending.ID == uuid.Nil {
+		t.Fatalf("err = %v, want a PendingError with the job id", err)
+	}
+	if time.Since(start) > 200*time.Millisecond {
+		t.Errorf("pending after %v, want an immediate answer", time.Since(start))
+	}
+	if q.ttl != int(edgePendingTTL/time.Second) {
+		t.Errorf("enqueued ttl %d, want %d", q.ttl, int(edgePendingTTL/time.Second))
+	}
+	// A job still queued has no page yet; an expired one is a plain failure.
+	if _, err := PageFromOutcome(store.ScrapeOutcome{Status: "queued"}); !errors.As(err, &pending) {
+		t.Errorf("queued outcome err = %v, want pending", err)
+	}
+	if _, err := PageFromOutcome(store.ScrapeOutcome{Status: "expired"}); err == nil || errors.As(err, &pending) {
+		t.Errorf("expired outcome err = %v, want a plain error", err)
+	}
+}
+
 func TestEdgeScrapeWithoutAWorkerFailsAtOnce(t *testing.T) {
 	q := &fakeQueue{allow: false}
 	start := time.Now()

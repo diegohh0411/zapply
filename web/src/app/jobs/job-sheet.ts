@@ -315,10 +315,15 @@ export class JobSheet {
       this.slowTimer = setTimeout(() => this.slow.set(true), 12_000);
       try {
         page = await this.store.readPosting(url, this.form.description);
+        // An edge worker is reading the page: poll until it answers, outside
+        // any single request (a platform request timeout would lose it).
+        if (page.read_id) page = await this.awaitQueuedRead(page.read_id, generation);
       } catch (e) {
         if (generation !== this.generation) return;
-        // 503: no scraper on this server, so the link and text are all there is.
-        if (!(e instanceof ApiError && e.status === 503)) {
+        // A problem+json 503: no scraper on this server, so the link and text
+        // are all there is. A 503 without one is the hosting platform cutting
+        // the request off, which is a failure to show, not a silent fallback.
+        if (!(e instanceof ApiError && e.status === 503 && e.problem?.title)) {
           this.readProblem.set(
             e instanceof ApiError && e.fieldErrors.length
               ? e.fieldErrors[0].message
@@ -368,6 +373,26 @@ export class JobSheet {
     // Not when the person already moved on: skipped to the form, or back to the link.
     if (this.step() === 'reading' || !url) this.openReview();
     this.cdr.markForCheck();
+  }
+
+  /**
+   * Polls a reading an edge worker is still working on until it answers.
+   * Returns null when the dialog moved on (a new generation); throws when
+   * the read fails or outlives its budget, for the caller to report.
+   */
+  private async awaitQueuedRead(id: string, generation: number): Promise<PostingRead | null> {
+    for (
+      let wait = 500, waited = 0;
+      waited < 180_000;
+      waited += wait, wait = Math.min(wait * 1.5, 4000)
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (generation !== this.generation) return null;
+      const r = await this.store.postingRead(id);
+      if (generation !== this.generation) return null;
+      if (!r.read_id) return r;
+    }
+    throw new Error('edge read timed out');
   }
 
   /**

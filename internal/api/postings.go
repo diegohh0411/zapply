@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/diegohh0411/zapply/internal/api/gen"
 	"github.com/diegohh0411/zapply/internal/library"
@@ -17,29 +18,125 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// pendingReadTTL bounds how long a queued edge read stays pollable. The
+// scrape job itself expires sooner (posting's edgePendingTTL); this only
+// drops the caller's place in the registry.
+const pendingReadTTL = 5 * time.Minute
+
+// pendingRead is a posting read queued for an edge worker: who queued it and
+// the text they pasted, which the completed read is answered with.
+type pendingRead struct {
+	user    uuid.UUID
+	text    string
+	expires time.Time
+}
+
+func (s *server) registerPending(user uuid.UUID, id uuid.UUID, text string) {
+	s.pendingMu.Lock()
+	defer s.pendingMu.Unlock()
+	if s.pendingReads == nil {
+		s.pendingReads = map[uuid.UUID]pendingRead{}
+	}
+	now := time.Now()
+	for k, v := range s.pendingReads {
+		if now.After(v.expires) {
+			delete(s.pendingReads, k)
+		}
+	}
+	s.pendingReads[id] = pendingRead{user: user, text: text, expires: now.Add(pendingReadTTL)}
+}
+
+func (s *server) pendingReadFor(user, id uuid.UUID) (pendingRead, bool) {
+	s.pendingMu.Lock()
+	defer s.pendingMu.Unlock()
+	p, ok := s.pendingReads[id]
+	if !ok || p.user != user {
+		return pendingRead{}, false
+	}
+	if time.Now().After(p.expires) {
+		delete(s.pendingReads, id)
+		return pendingRead{}, false
+	}
+	return p, true
+}
+
+func (s *server) dropPending(id uuid.UUID) {
+	s.pendingMu.Lock()
+	defer s.pendingMu.Unlock()
+	delete(s.pendingReads, id)
+}
+
 // ReadPosting scrapes a posting's page for the new job dialog and, when an
 // extraction model is selected, starts reading the fields the page does not
-// publish from its text. Nothing is saved.
+// publish from its text. Nothing is saved. A page an edge worker reads is
+// queued, not waited on (see GetPostingRead): holding this request open for
+// a worker on someone's laptop loses to the platform's request timeout.
 func (s *server) ReadPosting(ctx context.Context, req gen.ReadPostingRequestObject) (gen.ReadPostingResponseObject, error) {
 	text := ""
 	if req.Body.Text != nil {
 		text = strings.TrimSpace(*req.Body.Text)
 	}
 	p, err := s.postings.Read(ctx, req.Body.Url)
+	var pending *posting.PendingError
+	if errors.As(err, &pending) {
+		s.registerPending(uid(ctx), pending.ID, text)
+		return gen.ReadPosting200JSONResponse{Description: "", ReadId: &pending.ID}, nil
+	}
+	out, err := s.postingRead(ctx, p, err, text)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ReadPosting200JSONResponse(out), nil
+}
+
+// GetPostingRead answers a read queued for an edge worker. While the worker
+// has not answered it repeats the pending response; the poll that sees the
+// answer consumes it (the job's result is delivered once) and returns the
+// fields, starting extraction as a synchronous read would.
+func (s *server) GetPostingRead(ctx context.Context, req gen.GetPostingReadRequestObject) (gen.GetPostingReadResponseObject, error) {
+	pend, ok := s.pendingReadFor(uid(ctx), req.Id)
+	if !ok || s.deps.Store == nil {
+		return nil, library.ErrNotFound
+	}
+	outcome, err := s.deps.Store.ScrapeJobResult(ctx, req.Id, false)
+	if err != nil {
+		return nil, err
+	}
+	switch outcome.Status {
+	case "queued", "claimed":
+		id := req.Id
+		return gen.GetPostingRead200JSONResponse{Description: "", ReadId: &id}, nil
+	}
+	s.dropPending(req.Id)
+	page, perr := posting.PageFromOutcome(outcome)
+	p := posting.Posting{}
+	if perr == nil {
+		p = posting.PostingFromPage(page)
+	}
+	resp, err := s.postingRead(ctx, p, perr, pend.text)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetPostingRead200JSONResponse(resp), nil
+}
+
+// postingRead maps a read's outcome to its response, starting extraction
+// from the page's text or the pasted text when one is selected. Pasted text
+// still gets read when the page cannot be.
+func (s *server) postingRead(ctx context.Context, p posting.Posting, err error, text string) (gen.PostingRead, error) {
 	pageError := ""
 	if err != nil {
-		// Pasted text still gets read when the page cannot be.
 		var unreadable *posting.UnreadableError
 		switch {
 		case text != "" && errors.Is(err, posting.ErrNotConfigured):
 		case text != "" && errors.As(err, &unreadable):
 			pageError = unreadable.Reason
 		default:
-			return nil, err
+			return gen.PostingRead{}, err
 		}
 		p = posting.Posting{}
 	}
-	out := gen.ReadPosting200JSONResponse{
+	out := gen.PostingRead{
 		Title:          enumPtr[string](p.Title),
 		Company:        enumPtr[string](p.Company),
 		Location:       enumPtr[string](p.Location),

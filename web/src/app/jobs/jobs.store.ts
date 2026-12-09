@@ -267,6 +267,19 @@ export class JobsStore {
     return Api.ok(await this.inSession(() => this.api.POST('/v1/postings/read', { body })));
   }
 
+  /**
+   * The state of a posting read an edge worker is still working on (the
+   * `read_id` readPosting answered with). The poll that completes the read
+   * carries the fields; every later poll for that id answers 404.
+   */
+  async postingRead(id: string): Promise<PostingRead> {
+    return Api.ok(
+      await this.inSession(() =>
+        this.api.GET('/v1/postings/reads/{id}', { params: { path: { id } } }),
+      ),
+    );
+  }
+
   /** What the extraction model read from a posting so far. */
   async postingExtraction(id: string): Promise<PostingExtraction> {
     return Api.ok(

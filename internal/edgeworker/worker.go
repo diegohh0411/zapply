@@ -31,8 +31,14 @@ type Renderer interface {
 }
 
 const (
-	// jobTimeout bounds one job, a little under what the API waits for it.
-	jobTimeout = 40 * time.Second
+	// jobTimeout bounds reading one job's page, a little under what the API
+	// waits for it. Delivering the result gets its own budget (resultTimeout),
+	// starting when the read ends: a slow page must not leave no time to post
+	// what was read, and a stalled upload must not eat the retries.
+	jobTimeout           = 40 * time.Second
+	resultTimeout        = 60 * time.Second
+	resultAttemptTimeout = 20 * time.Second
+	maxResultAttempts    = 3
 
 	backoffBase = time.Second
 	backoffMax  = time.Minute
@@ -52,6 +58,10 @@ type Worker struct {
 
 	// linkedinBase is replaced in tests.
 	linkedinBase string
+	// scrapeTimeout, resultTimeout and resultAttemptTimeout bound reading a
+	// job and delivering its result; the consts are the defaults, fields so
+	// tests can shrink them.
+	scrapeTimeout, resultTimeout, resultAttemptTimeout time.Duration
 	// minDelay and maxDelay bound the random pause after each job, so a worker
 	// never hits a site in a burst.
 	minDelay, maxDelay time.Duration
@@ -79,7 +89,8 @@ func New(api API, o Options) *Worker {
 		log = slog.Default()
 	}
 	w := &Worker{api: api, guard: g, http: newHTTPClient(g), render: o.Renderer, log: log,
-		linkedinBase: "https://www.linkedin.com", minDelay: o.MinDelay, maxDelay: o.MaxDelay, sleepFor: sleep}
+		linkedinBase: "https://www.linkedin.com", minDelay: o.MinDelay, maxDelay: o.MaxDelay, sleepFor: sleep,
+		scrapeTimeout: jobTimeout, resultTimeout: resultTimeout, resultAttemptTimeout: resultAttemptTimeout}
 	if w.minDelay == 0 && w.maxDelay == 0 {
 		w.minDelay, w.maxDelay = 2*time.Second, 6*time.Second
 	}
@@ -158,23 +169,44 @@ func (w *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
+func (w *Worker) budgets() (scrape, deliver, attempt time.Duration) {
+	scrape, deliver, attempt = w.scrapeTimeout, w.resultTimeout, w.resultAttemptTimeout
+	if scrape <= 0 {
+		scrape = jobTimeout
+	}
+	if deliver <= 0 {
+		deliver = resultTimeout
+	}
+	if attempt <= 0 {
+		attempt = resultAttemptTimeout
+	}
+	return scrape, deliver, attempt
+}
+
 // process reads one job and posts the result. It ignores ctx's cancellation:
-// shutdown waits for the job in hand rather than dropping it.
+// shutdown waits for the job in hand rather than dropping it. The read runs
+// under the scrape budget; delivery then gets a fresh budget of its own, so
+// time spent reading never starves the post (or its retries).
 func (w *Worker) process(ctx context.Context, job Job) {
-	jctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobTimeout)
-	defer cancel()
+	scrapeBudget, deliverBudget, attemptBudget := w.budgets()
+	jctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), scrapeBudget)
 	started := time.Now()
 	res := w.Handle(jctx, job)
+	cancel()
 	w.log.Info("job read", "job", job.ID, "host", hostOf(job.URL), "status_code", res.StatusCode, "error", res.Error, "took", time.Since(started).Round(time.Millisecond))
+	dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deliverBudget)
+	defer cancel()
 	for attempt := 1; ; attempt++ {
-		err := w.api.PostResult(jctx, job.ID, res)
+		actx, stop := context.WithTimeout(dctx, attemptBudget)
+		err := w.api.PostResult(actx, job.ID, res)
+		stop()
 		switch {
 		case err == nil:
 			return
 		case errors.Is(err, ErrJobGone):
 			w.log.Warn("result not accepted: the job expired or is not ours", "job", job.ID)
 			return
-		case errors.Is(err, ErrUnauthorized) || attempt >= 3 || jctx.Err() != nil:
+		case errors.Is(err, ErrUnauthorized) || attempt >= maxResultAttempts || dctx.Err() != nil:
 			w.log.Error("result not delivered", "job", job.ID, "error", err)
 			return
 		}
@@ -239,5 +271,5 @@ func (w *Worker) viaBrowser(ctx context.Context, rawURL string) Result {
 	if status == 0 {
 		status = 200
 	}
-	return Result{Markdown: md, RawHTML: truncate(page.HTML, maxHTML), Metadata: meta, StatusCode: status}
+	return Result{Markdown: md, RawHTML: slimHTML(page.HTML), Metadata: meta, StatusCode: status}
 }

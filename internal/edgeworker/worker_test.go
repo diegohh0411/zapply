@@ -102,6 +102,9 @@ func TestHandleLinkedInGuestEndpointWithoutABrowser(t *testing.T) {
 	if !strings.Contains(res.RawHTML, "application/ld+json") {
 		t.Errorf("raw HTML should be the public page with its JSON-LD: %s", res.RawHTML)
 	}
+	if strings.Contains(res.RawHTML, "<p>x</p>") || strings.Contains(res.RawHTML, "og:title") {
+		t.Errorf("raw HTML should be only the JSON-LD, not the whole page: %s", res.RawHTML)
+	}
 	if res.Metadata["ogTitle"] != "Senior Go & Cloud Engineer" || res.Metadata["ogSiteName"] != "LinkedIn" {
 		t.Errorf("metadata = %v", res.Metadata)
 	}
@@ -292,6 +295,7 @@ type fakeAPI struct {
 	claims   int
 	results  map[string]Result
 	postErrs []error
+	postCtx  []error // ctx.Err() seen by each PostResult, in order
 	posted   chan string
 }
 
@@ -314,9 +318,10 @@ func (a *fakeAPI) Claim(ctx context.Context) (*Job, error) {
 	return nil, ctx.Err()
 }
 
-func (a *fakeAPI) PostResult(_ context.Context, id string, r Result) error {
+func (a *fakeAPI) PostResult(ctx context.Context, id string, r Result) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.postCtx = append(a.postCtx, ctx.Err())
 	if len(a.postErrs) > 0 {
 		err := a.postErrs[0]
 		a.postErrs = a.postErrs[1:]
@@ -383,6 +388,33 @@ func TestRunClaimsReadsAndPosts(t *testing.T) {
 	}
 	if !sawShort || !sawLong {
 		t.Errorf("sleeps = %v", slept)
+	}
+}
+
+// blockingRenderer never answers before its context ends: the scrape budget
+// runs out mid-read.
+type blockingRenderer struct{}
+
+func (blockingRenderer) Render(ctx context.Context, _ string) (Rendered, error) {
+	<-ctx.Done()
+	return Rendered{}, ctx.Err()
+}
+
+// A read that uses up the whole scrape budget still gets its result posted
+// under a fresh delivery context, not the expired scrape one.
+func TestProcessDeliversAfterTheScrapeBudgetRunsOut(t *testing.T) {
+	api := &fakeAPI{posted: make(chan string, 1)}
+	w := testWorker("http://unused", blockingRenderer{})
+	w.scrapeTimeout = 30 * time.Millisecond
+	w.resultTimeout = 5 * time.Second
+	w.resultAttemptTimeout = 5 * time.Second
+	w.api = api
+	w.process(t.Context(), Job{ID: "a", URL: "https://example.com/a"})
+	if _, ok := api.results["a"]; !ok {
+		t.Fatalf("no result posted; post contexts = %v", api.postCtx)
+	}
+	if len(api.postCtx) != 1 || api.postCtx[0] != nil {
+		t.Errorf("delivery contexts = %v, want one live context", api.postCtx)
 	}
 }
 

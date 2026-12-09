@@ -84,7 +84,7 @@ func (c *Chain) buildProvider(ctx context.Context, cfg ProviderConfig) (Scraper,
 		if !ok {
 			return nil, errors.New("edge workers are not available")
 		}
-		return NewEdge(q), nil
+		return NewEdgeAsync(q), nil
 	}
 	return nil, fmt.Errorf("unknown scraper %q", cfg.Kind)
 }
@@ -142,6 +142,13 @@ func (c *Chain) Scrape(ctx context.Context, rawURL string) (Page, error) {
 			last = p.err
 		} else if page, last = c.scrape(ctx, p, rawURL, host); last == nil {
 			return page, nil
+		}
+		// An async provider queued the page elsewhere: the caller polls for
+		// it, so falling through to the next provider would read the page
+		// twice and lose the queued job.
+		var pending *PendingError
+		if errors.As(last, &pending) {
+			return Page{}, pending
 		}
 		if ctx.Err() != nil {
 			return Page{}, ctx.Err()
