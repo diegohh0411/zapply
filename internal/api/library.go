@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -41,6 +42,13 @@ type server struct {
 	prefs          *preferences.Service
 	reads          *posting.Reads
 	pushVerifier   auth.Verifier
+
+	// pendingReads holds posting reads queued for an edge worker, by scrape
+	// job, until the caller polls the answer (see GetPostingRead). It is
+	// in-memory: the deployment runs one API process, and a restart simply
+	// answers those polls 404 so the caller reads the posting again.
+	pendingMu    sync.Mutex
+	pendingReads map[uuid.UUID]pendingRead
 }
 
 var _ gen.StrictServerInterface = (*server)(nil)

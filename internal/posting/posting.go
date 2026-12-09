@@ -89,12 +89,19 @@ func (r *Reader) Read(ctx context.Context, rawURL string) (Posting, error) {
 	if err != nil {
 		return Posting{}, err
 	}
+	return PostingFromPage(page), nil
+}
+
+// PostingFromPage maps a scraped page to posting fields: its schema.org
+// JobPosting data, the og:title when the page publishes no title of its own,
+// and its markdown as the description.
+func PostingFromPage(page Page) Posting {
 	p := fromJobPosting(findJobPosting(page.RawHTML))
 	if p.Title == "" {
 		p.Title = metaString(page.Metadata, "ogTitle")
 	}
 	p.Description = truncate(cleanMarkdown(page.Markdown), maxDescription)
-	return p, nil
+	return p
 }
 
 var (

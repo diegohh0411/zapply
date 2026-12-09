@@ -490,11 +490,40 @@ export interface paths {
          *     absent fields were not found. When an extraction model is selected,
          *     the posting's text is also sent to it and `extraction_id` names the
          *     operation; GET /v1/postings/extractions/{id} returns what it read.
+         *     A page read by an edge worker is queued instead of waited on: the
+         *     response then carries `read_id` with no fields, and
+         *     GET /v1/postings/reads/{id} returns the fields once the worker
+         *     answers (the same `read_id` while it is still working).
          *     Nothing is saved. 503 when there is neither a scraper nor text to
          *     extract from, 422 on `url` when the page could not be read and there
          *     is no text.
          */
         post: operations["readPosting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/postings/reads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * @description The state of a posting read queued for an edge worker (see
+         *     POST /v1/postings/read). `read_id` is present while the worker has
+         *     not answered yet; the response that completes the read carries the
+         *     fields instead, and is returned once. 404 when the id is not a
+         *     pending read of the caller (unknown, already answered, or expired).
+         */
+        get: operations["getPostingRead"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2066,6 +2095,11 @@ export interface components {
              * @description The extraction model's operation, when one was started.
              */
             extraction_id?: string;
+            /**
+             * Format: uuid
+             * @description While an edge worker is still reading the page, the queued read to poll at GET /v1/postings/reads/{id}; absent once the fields are here.
+             */
+            read_id?: string;
             /** @description Why the page could not be read, when the pasted text was used instead. */
             page_error?: string;
             title?: string;
@@ -4078,6 +4112,29 @@ export interface operations {
         };
         responses: {
             /** @description What the page says. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostingRead"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPostingRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The read's state or fields. */
             200: {
                 headers: {
                     [name: string]: unknown;

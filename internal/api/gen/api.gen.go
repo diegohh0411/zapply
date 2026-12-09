@@ -2610,13 +2610,16 @@ type PostingRead struct {
 	Location     *string             `json:"location,omitempty"`
 
 	// PageError Why the page could not be read, when the pasted text was used instead.
-	PageError      *string       `json:"page_error,omitempty"`
-	SalaryCurrency *string       `json:"salary_currency,omitempty"`
-	SalaryMax      *int64        `json:"salary_max,omitempty"`
-	SalaryMin      *int64        `json:"salary_min,omitempty"`
-	SalaryPeriod   *SalaryPeriod `json:"salary_period,omitempty"`
-	Title          *string       `json:"title,omitempty"`
-	WorkMode       *WorkMode     `json:"work_mode,omitempty"`
+	PageError *string `json:"page_error,omitempty"`
+
+	// ReadId While an edge worker is still reading the page, the queued read to poll at GET /v1/postings/reads/{id}; absent once the fields are here.
+	ReadId         *openapi_types.UUID `json:"read_id,omitempty"`
+	SalaryCurrency *string             `json:"salary_currency,omitempty"`
+	SalaryMax      *int64              `json:"salary_max,omitempty"`
+	SalaryMin      *int64              `json:"salary_min,omitempty"`
+	SalaryPeriod   *SalaryPeriod       `json:"salary_period,omitempty"`
+	Title          *string             `json:"title,omitempty"`
+	WorkMode       *WorkMode           `json:"work_mode,omitempty"`
 }
 
 // PostingReadInput defines model for PostingReadInput.
@@ -3647,6 +3650,9 @@ type ServerInterface interface {
 
 	// (POST /v1/postings/read)
 	ReadPosting(w http.ResponseWriter, r *http.Request)
+
+	// (GET /v1/postings/reads/{id})
+	GetPostingRead(w http.ResponseWriter, r *http.Request, id ID)
 
 	// (GET /v1/profile)
 	GetProfile(w http.ResponseWriter, r *http.Request)
@@ -6902,6 +6908,32 @@ func (siw *ServerInterfaceWrapper) ReadPosting(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetPostingRead operation middleware
+func (siw *ServerInterfaceWrapper) GetPostingRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPostingRead(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetProfile operation middleware
 func (siw *ServerInterfaceWrapper) GetProfile(w http.ResponseWriter, r *http.Request) {
 
@@ -7290,6 +7322,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/jobs/{id}/activities/{activity_id}", wrapper.DeleteJobNote)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/jobs/{id}/activities/{activity_id}", wrapper.UpdateJobNote)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/postings/read", wrapper.ReadPosting)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/postings/reads/{id}", wrapper.GetPostingRead)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/postings/extractions/{id}", wrapper.GetPostingExtraction)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/job-views", wrapper.ListJobViews)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/job-views", wrapper.CreateJobView)
@@ -11648,6 +11681,45 @@ func (response ReadPostingdefaultApplicationProblemPlusJSONResponse) VisitReadPo
 	return err
 }
 
+type GetPostingReadRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetPostingReadResponseObject interface {
+	VisitGetPostingReadResponse(w http.ResponseWriter) error
+}
+
+type GetPostingRead200JSONResponse PostingRead
+
+func (response GetPostingRead200JSONResponse) VisitGetPostingReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPostingReaddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetPostingReaddefaultApplicationProblemPlusJSONResponse) VisitGetPostingReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProfileRequestObject struct {
 }
 
@@ -12330,6 +12402,9 @@ type StrictServerInterface interface {
 
 	// (POST /v1/postings/read)
 	ReadPosting(ctx context.Context, request ReadPostingRequestObject) (ReadPostingResponseObject, error)
+
+	// (GET /v1/postings/reads/{id})
+	GetPostingRead(ctx context.Context, request GetPostingReadRequestObject) (GetPostingReadResponseObject, error)
 
 	// (GET /v1/profile)
 	GetProfile(ctx context.Context, request GetProfileRequestObject) (GetProfileResponseObject, error)
@@ -15373,6 +15448,32 @@ func (sh *strictHandler) ReadPosting(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReadPostingResponseObject); ok {
 		if err := validResponse.VisitReadPostingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPostingRead operation middleware
+func (sh *strictHandler) GetPostingRead(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetPostingReadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPostingRead(ctx, request.(GetPostingReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPostingRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPostingReadResponseObject); ok {
+		if err := validResponse.VisitGetPostingReadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

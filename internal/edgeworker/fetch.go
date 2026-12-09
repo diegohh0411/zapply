@@ -189,7 +189,7 @@ func (w *Worker) readLinkedIn(ctx context.Context, id string) (Result, error) {
 	if md == "" {
 		md = toMarkdown(guest.Body)
 	}
-	res := Result{Markdown: truncate(md, maxMarkdown), RawHTML: truncate(guest.Body, maxHTML), StatusCode: 200, Metadata: metadata(guest.Body)}
+	res := Result{Markdown: truncate(md, maxMarkdown), RawHTML: slimHTML(guest.Body), StatusCode: 200, Metadata: metadata(guest.Body)}
 	// The public page carries the JSON-LD the API reads fields from. It is a
 	// bonus: when it is refused the guest fragment stands alone.
 	if err := w.sleep(ctx, w.pause()/2); err != nil {
@@ -197,7 +197,7 @@ func (w *Worker) readLinkedIn(ctx context.Context, id string) (Result, error) {
 	}
 	view, err := w.fetch(ctx, w.linkedinBase+"/jobs/view/"+id)
 	if err == nil && view.Status == 200 && !blockedResponse(view.Status, view.URL) {
-		res.RawHTML = truncate(view.Body, maxHTML)
+		res.RawHTML = slimHTML(view.Body)
 		for k, v := range metadata(view.Body) {
 			res.Metadata[k] = v
 		}

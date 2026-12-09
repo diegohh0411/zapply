@@ -43,17 +43,21 @@ type Client struct {
 	http  *http.Client
 }
 
-// claimTimeout covers the server's 25 second long poll with room to spare.
-const claimTimeout = 40 * time.Second
+// claimTimeout covers the server's 10 second long poll with room to spare.
+// It bounds a claim only: a result post runs under the caller's context, so
+// its budget (see Worker.process) is not eaten by a stale client timeout.
+const claimTimeout = 20 * time.Second
 
 // NewClient returns a client for the API at baseURL.
 func NewClient(baseURL, token string) *Client {
-	return &Client{base: strings.TrimRight(baseURL, "/"), token: token, http: &http.Client{Timeout: claimTimeout}}
+	return &Client{base: strings.TrimRight(baseURL, "/"), token: token, http: &http.Client{}}
 }
 
 // Claim waits for a job; it returns nil when there is none within the server's
 // wait.
 func (c *Client) Claim(ctx context.Context) (*Job, error) {
+	ctx, cancel := context.WithTimeout(ctx, claimTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/v1/edge/jobs/claim", nil)
 	if err != nil {
 		return nil, err

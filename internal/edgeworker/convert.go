@@ -12,7 +12,57 @@ import (
 const (
 	maxMarkdown = 900 << 10
 	maxHTML     = 3500 << 10
+	// maxStructured bounds the JSON-LD slimHTML keeps: a posting's
+	// structured data is a few kilobytes.
+	maxStructured = 512 << 10
 )
+
+// slimHTML reduces a page to its JSON-LD script blocks, which are all the
+// API reads fields from (see posting's findJobPosting): a posting page is
+// mostly navigation and scripts the server throws away, and sending it all
+// makes the result post compete with the reader's patience. A page with no
+// JSON-LD goes back truncated, as before.
+func slimHTML(page string) string {
+	if ld := structuredData(page); ld != "" {
+		return ld
+	}
+	return truncate(page, maxHTML)
+}
+
+func structuredData(page string) string {
+	z := html.NewTokenizer(strings.NewReader(page))
+	var sb strings.Builder
+	inLD := false
+	for {
+		switch z.Next() {
+		case html.ErrorToken:
+			return truncate(sb.String(), maxStructured)
+		case html.StartTagToken:
+			name, hasAttr := z.TagName()
+			inLD = false
+			if string(name) != "script" {
+				continue
+			}
+			for hasAttr {
+				var k, v []byte
+				k, v, hasAttr = z.TagAttr()
+				if string(k) == "type" && strings.EqualFold(strings.TrimSpace(string(v)), "application/ld+json") {
+					inLD = true
+				}
+			}
+		case html.TextToken:
+			if !inLD {
+				continue
+			}
+			inLD = false
+			sb.WriteString(`<script type="application/ld+json">`)
+			sb.Write(z.Text())
+			sb.WriteString("</script>")
+		case html.EndTagToken:
+			inLD = false
+		}
+	}
+}
 
 // toMarkdown converts a page to markdown, without its scripts, styles and
 // other non-content elements.
